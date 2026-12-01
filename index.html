@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ecos del Horizonte Magnético — Prototipo 3D</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- Import Map para Three.js y post-procesado sin necesidad de bundler -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Contenedor del canvas WebGL 3D -->
+  <div id="game-container"></div>
+
+  <!-- Viñeta atmosférica y efecto de daño/curación -->
+  <div id="screen-vignette"></div>
+  <div id="damage-flash"></div>
+  <div id="heal-flash"></div>
+
+  <!-- ======================== HUD EN PARTIDA ======================== -->
+  <div id="hud" class="hidden">
+    <!-- Brújula superior y nombre de zona -->
+    <div id="top-bar">
+      <div id="zone-badge">
+        <span id="zone-level-tag">NIVEL 1</span>
+        <span id="zone-name">Costa del Naufragio</span>
+      </div>
+      <div id="compass-strip">
+        <div id="compass-markers">N · NE · E · SE · S · SO · O · NO · N</div>
+        <div id="compass-objective-pin" title="Objetivo principal">◆</div>
+      </div>
+      <div id="camera-mode-pill">
+        <span id="camera-mode-label">3ª PERSONA [C]</span>
+      </div>
+    </div>
+
+    <!-- Panel de objetivos (arriba derecha) -->
+    <aside id="objectives-panel">
+      <div class="panel-header">
+        <span>OBJETIVOS</span>
+        <span id="level-progress-pct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div id="level-progress-fill"></div>
+      </div>
+      <ul id="objectives-list"></ul>
+      <div id="relic-counter">Reliquias de la Isla: <span id="relic-count">0/0</span></div>
+    </aside>
+
+    <!-- Caja de tutorial interactivo / mensajes narrativos -->
+    <div id="tutorial-box" class="hidden">
+      <div class="tutorial-badge">GUÍA DE SUPERVIVENCIA</div>
+      <h4 id="tutorial-title">Título</h4>
+      <p id="tutorial-text">Texto</p>
+      <div id="tutorial-hint">Presiona la tecla indicada para continuar</div>
+    </div>
+
+    <!-- Barra de Jefe Final (Nivel 5) -->
+    <div id="boss-bar-container" class="hidden">
+      <div id="boss-name">COLOSO DEL NÚCLEO MAGNÉTICO</div>
+      <div class="boss-track">
+        <div id="boss-hp-fill"></div>
+      </div>
+      <div id="boss-phase-text">Fase 1 — Destruye los cristales resonantes</div>
+    </div>
+
+    <!-- Retícula central (para arco / primera persona / interacción) -->
+    <div id="crosshair">
+      <div class="ch-dot"></div>
+      <div id="bow-charge-ring"></div>
+    </div>
+
+    <!-- Indicador de interacción contextual -->
+    <div id="interact-prompt" class="hidden">
+      <span class="key-cap">E</span>
+      <span id="interact-label">Recolectar</span>
+    </div>
+
+    <!-- Indicador de escalada / sigilo -->
+    <div id="state-badges">
+      <span id="badge-crouch" class="state-badge hidden">AGACHADO [CTRL]</span>
+      <span id="badge-climb" class="state-badge hidden">ESCALANDO [↑/↓/ESPACIO]</span>
+      <span id="badge-sprint" class="state-badge hidden">CORRIENDO</span>
+    </div>
+
+    <!-- Notificaciones flotantes (Toasts) -->
+    <div id="toast-container"></div>
+
+    <!-- Leyenda cinematográfica durante transiciones de cámara -->
+    <div id="cinematic-caption" class="hidden">
+      <div class="cinematic-eyebrow">EXPLORACIÓN</div>
+      <div id="cinematic-title">Lugar Antiguo</div>
+    </div>
+
+    <!-- Panel inferior izquierdo: Salud, Resistencia, Nivel y XP -->
+    <div id="vitals-panel">
+      <div class="level-badge">
+        <span class="lvl-caption">NV</span>
+        <span id="hud-level">1</span>
+      </div>
+      <div class="bars-stack">
+        <div class="bar-row">
+          <span class="bar-label">SALUD</span>
+          <div class="bar-track hp-track">
+            <div id="hud-hp-fill" class="bar-fill hp-fill"></div>
+          </div>
+          <span id="hud-hp-text" class="bar-val">100/100</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">ENERGÍA</span>
+          <div class="bar-track stam-track">
+            <div id="hud-stam-fill" class="bar-fill stam-fill"></div>
+          </div>
+          <span id="hud-stam-text" class="bar-val">100%</span>
+        </div>
+        <div class="bar-row">
+          <span class="bar-label">XP</span>
+          <div class="bar-track xp-track">
+            <div id="hud-xp-fill" class="bar-fill xp-fill"></div>
+          </div>
+          <span id="hud-xp-text" class="bar-val">0/100</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Barra rápida inferior centro: Armas / Herramientas (1-5) + Botiquín (6) -->
+    <div id="hotbar">
+      <div class="hotbar-slot" data-slot="1">
+        <span class="slot-key">1</span>
+        <span class="slot-icon">🗡️</span>
+        <span class="slot-name">Cuchillo</span>
+      </div>
+      <div class="hotbar-slot locked" data-slot="2">
+        <span class="slot-key">2</span>
+        <span class="slot-icon">🔱</span>
+        <span class="slot-name">Lanza</span>
+      </div>
+      <div class="hotbar-slot locked" data-slot="3">
+        <span class="slot-key">3</span>
+        <span class="slot-icon">🏹</span>
+        <span class="slot-name">Arco</span>
+        <span class="slot-count" id="slot-arrows-count">0</span>
+      </div>
+      <div class="hotbar-slot locked" data-slot="4">
+        <span class="slot-key">4</span>
+        <span class="slot-icon">🔥</span>
+        <span class="slot-name">Antorcha</span>
+      </div>
+      <div class="hotbar-slot locked" data-slot="5">
+        <span class="slot-key">5</span>
+        <span class="slot-icon">⛏️</span>
+        <span class="slot-name">Pico</span>
+      </div>
+      <div class="hotbar-divider"></div>
+      <div class="hotbar-slot medkit-slot" data-slot="6" title="Usar Botiquín [6 o Q]">
+        <span class="slot-key">6</span>
+        <span class="slot-icon">🩹</span>
+        <span class="slot-name">Botiquín</span>
+        <span class="slot-count" id="slot-medkit-count">1</span>
+      </div>
+    </div>
+
+    <!-- Ayuda rápida inferior derecha -->
+    <div id="quick-controls-hint">
+      <span><b>[I]</b> Inventario/Habilidades</span>
+      <span><b>[C]</b> Vista 1ª/3ª</span>
+      <span><b>[ESC]</b> Pausa / Guardar</span>
+    </div>
+  </div>
+
+  <!-- ======================== PANTALLA DE TÍTULO ======================== -->
+  <div id="title-screen" class="overlay-screen">
+    <div class="title-card">
+      <div class="title-eyebrow">EXPEDICIÓN ANÓMALA · PROTOTIPO 3D</div>
+      <h1>ECOS DEL HORIZONTE<br /><span>MAGNÉTICO</span></h1>
+      <p class="title-synopsis">
+        Eres el Dr. Elías Vance, investigador de anomalías geomagnéticas. Tras una tormenta imposible, tu navío naufraga en una isla cartografiada por nadie. Sobrevive entre ruinas olvidadas, fauna salvaje y guardianes antiguos para descubrir el secreto del Núcleo y hallar la salida.
+      </p>
+      <div class="title-actions">
+        <button id="btn-new-game" class="btn-primary">NUEVA EXPEDICIÓN</button>
+        <button id="btn-continue-game" class="btn-secondary" disabled>CONTINUAR PARTIDA GUARDADA</button>
+      </div>
+      <div id="save-preview-info" class="save-info-line">No hay partida guardada en almacenamiento local.</div>
+
+      <div class="controls-legend">
+        <div><b>Flechas / WASD:</b> Moverse</div>
+        <div><b>Ratón + Clic Izq:</b> Cámara / Atacar</div>
+        <div><b>Espacio:</b> Saltar / Escalar</div>
+        <div><b>Shift:</b> Correr · <b>Ctrl:</b> Agacharse</div>
+        <div><b>C:</b> 1ª / 3ª Persona · <b>E:</b> Interactuar</div>
+        <div><b>1–5:</b> Armas/Herramientas · <b>6:</b> Botiquín</div>
+        <div><b>I:</b> Inventario, Crafteo y Habilidades</div>
+        <div><b>ESC:</b> Pausa y Guardado</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== MENÚ INVENTARIO / CRAFTEO / HABILIDADES ======================== -->
+  <div id="inventory-modal" class="modal-backdrop hidden">
+    <div class="modal-window">
+      <div class="modal-header">
+        <div class="modal-tabs">
+          <button class="tab-btn active" data-tab="tab-inventory">INVENTARIO Y CRAFTEO</button>
+          <button class="tab-btn" data-tab="tab-skills">HABILIDADES (<span id="skill-points-badge">0</span> PT)</button>
+          <button class="tab-btn" data-tab="tab-journal">DIARIO Y OBJETIVOS</button>
+        </div>
+        <button id="btn-close-inventory" class="btn-close">✕ [I]</button>
+      </div>
+
+      <!-- Pestaña Inventario -->
+      <div id="tab-inventory" class="tab-content active">
+        <div class="inv-grid">
+          <div class="inv-section">
+            <h3>Herramientas y Armas</h3>
+            <div id="inv-tools-list" class="cards-list"></div>
+          </div>
+          <div class="inv-section">
+            <h3>Recursos Recolectados</h3>
+            <div id="inv-resources-list" class="resources-grid"></div>
+            <h3 style="margin-top: 14px;">Fabricación de Supervivencia</h3>
+            <div id="inv-crafting-list" class="cards-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pestaña Habilidades -->
+      <div id="tab-skills" class="tab-content">
+        <div class="skills-summary">
+          <div>Nivel de Explorador: <b id="skills-player-level">1</b></div>
+          <div>Puntos de Habilidad disponibles: <b id="skills-available-pts">0</b></div>
+        </div>
+        <div id="skills-list" class="skills-grid"></div>
+      </div>
+
+      <!-- Pestaña Diario -->
+      <div id="tab-journal" class="tab-content">
+        <div id="journal-story-box"></div>
+        <h3>Registro de Campaña (5 Niveles)</h3>
+        <div id="journal-levels-list" class="journal-levels"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== MENÚ PAUSA / GUARDAR / CARGAR ======================== -->
+  <div id="pause-modal" class="modal-backdrop hidden">
+    <div class="modal-window pause-window">
+      <h2>EXPEDICIÓN EN PAUSA</h2>
+      <p id="pause-status-msg" class="muted-text">El progreso se guarda en el almacenamiento local de tu navegador.</p>
+      <div class="pause-buttons">
+        <button id="btn-resume" class="btn-primary">REANUDAR [ESC]</button>
+        <button id="btn-save-game" class="btn-secondary">GUARDAR PARTIDA</button>
+        <button id="btn-load-game" class="btn-secondary">CARGAR ÚLTIMO GUARDADO</button>
+        <button id="btn-open-inv-from-pause" class="btn-secondary">INVENTARIO Y HABILIDADES</button>
+        <button id="btn-restart-level" class="btn-warn">REINICIAR NIVEL ACTUAL</button>
+        <button id="btn-return-title" class="btn-danger">VOLVER AL MENÚ PRINCIPAL</button>
+      </div>
+      <div id="level-select-quick" class="level-select-box">
+        <span>Viaje rápido (Niveles desbloqueados):</span>
+        <div id="unlocked-levels-buttons" class="level-pills"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================== PANTALLA DERROTA / VICTORIA ======================== -->
+  <div id="end-modal" class="modal-backdrop hidden">
+    <div class="modal-window end-window">
+      <h2 id="end-title">HAS CAÍDO</h2>
+      <p id="end-message">La isla ha reclamado otro explorador.</p>
+      <div id="end-stats" class="end-stats-box"></div>
+      <div class="pause-buttons">
+        <button id="btn-end-primary" class="btn-primary">REINTENTAR DESDE PUNTO DE CONTROL</button>
+        <button id="btn-end-title" class="btn-secondary">MENÚ PRINCIPAL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Punto de entrada modular ES6 -->
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
